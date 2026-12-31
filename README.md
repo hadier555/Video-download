@@ -13,7 +13,7 @@ A modern **Kotlin + Jetpack Compose** Android media link inspector, hardened in-
 
 ## Building an APK Locally
 
-Requirements: **Android Studio** (or **JDK 17+** & Android SDK with API 37).
+Requirements: **Android Studio** (or **JDK 21** & Android SDK with API 37).
 
 ```bash
 # Run unit & Robolectric tests
