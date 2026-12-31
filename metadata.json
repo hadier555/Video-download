@@ -1,0 +1,6 @@
+{
+  "name": "ClipFetch",
+  "description": "Fast media link analyzer, built-in browser with media detection, real download manager, and offline video/audio player.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
