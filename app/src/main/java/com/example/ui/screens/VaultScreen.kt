@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -47,7 +48,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,6 +98,7 @@ fun VaultScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var pendingDelete by remember { mutableStateOf<DownloadRecord?>(null) }
 
     val savedMedia = remember(allDownloads) {
         allDownloads.filter {
@@ -144,7 +149,7 @@ fun VaultScreen(
             ) {
                 Column {
                     Text(
-                        text = "Media Vault",
+                        text = "Download History",
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
@@ -288,7 +293,7 @@ fun VaultScreen(
                             VaultGridCard(
                                 record = record,
                                 onPlay = { onPlay(record) },
-                                onDelete = { onDelete(record) }
+                                onDelete = { pendingDelete = record }
                             )
                         }
                     }
@@ -317,13 +322,36 @@ fun VaultScreen(
                                         record.mimeType
                                     )
                                 },
-                                onDelete = { onDelete(record) }
+                                onDelete = { pendingDelete = record }
                             )
                         }
                         item { Spacer(modifier = Modifier.height(16.dp)) }
                     }
                 }
             }
+        }
+
+        pendingDelete?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title = { Text("Delete file?") },
+                text = { Text("Remove \"${target.title}\" from Download History?") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onDelete(target)
+                            pendingDelete = null
+                        }
+                    ) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDelete = null }) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
     }
 }

@@ -664,7 +664,7 @@ private fun PlatformShortcutTile(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (shortcut.supportsDirectSave) "Direct" else "View / Save",
+                text = if (shortcut.supportsDirectSave) "Direct" else "Preview",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (shortcut.supportsDirectSave) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1

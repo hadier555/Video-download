@@ -54,7 +54,8 @@ data class DetectedMediaItem(
     val contentLengthBytes: Long = -1L,
     val thumbnailUrl: String? = null,
     val sourceHost: String = "",
-    val qualityHint: String = "Original"
+    val qualityHint: String = "Original",
+    val supportsRange: Boolean = false
 )
 
 data class AnalysisResult(
@@ -228,3 +229,27 @@ fun formatDuration(ms: Long): String {
         String.format(Locale.US, "%d:%02d", minutes, seconds)
     }
 }
+
+fun formatSpeed(bytesPerSec: Long): String {
+    if (bytesPerSec <= 0L) return ""
+    val kb = bytesPerSec / 1024.0
+    val mb = kb / 1024.0
+    return when {
+        mb >= 1.0 -> String.format(Locale.US, "%.1f MB/s", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.0f KB/s", kb)
+        else -> "$bytesPerSec B/s"
+    }
+}
+
+fun formatEta(seconds: Long): String {
+    if (seconds <= 0L) return ""
+    val hrs = seconds / 3600
+    val mins = (seconds % 3600) / 60
+    val secs = seconds % 60
+    return when {
+        hrs > 0 -> "${hrs}h ${mins}m left"
+        mins > 0 -> "${mins}m ${secs}s left"
+        else -> "${secs}s left"
+    }
+}
+

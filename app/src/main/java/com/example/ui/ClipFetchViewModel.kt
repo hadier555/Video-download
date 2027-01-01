@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.AnalysisResult
 import com.example.data.AppPreferences
 import com.example.data.BookmarkEntity
 import com.example.data.ClipFetchDatabase
@@ -16,6 +15,9 @@ import com.example.data.MediaCategory
 import com.example.data.MediaLinkAnalyzer
 import com.example.data.PreferencesRepository
 import com.example.data.UrlValidator
+import com.example.data.detectors.DetectionResult
+import com.example.data.detectors.InspectionStep
+import com.example.data.detectors.YouTubeVideoInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,7 +32,16 @@ enum class AppTab(val route: String, val label: String) {
     HOME("home", "Home"),
     BROWSER("browser", "Browser"),
     DOWNLOADS("downloads", "Downloads"),
-    VAULT("vault", "Vault")
+    VAULT("vault", "History"),
+    SAFE_LOCK("safelock", "Safe Lock")
+}
+
+sealed class SecondaryScreen {
+    data object LinkInspector : SecondaryScreen()
+    data class YouTubePreview(val info: YouTubeVideoInfo) : SecondaryScreen()
+    data class SupportedMediaPreview(val result: DetectionResult) : SecondaryScreen()
+    data object Settings : SecondaryScreen()
+    data object About : SecondaryScreen()
 }
 
 enum class VaultSort(val label: String) {
@@ -45,11 +56,11 @@ enum class DownloadsFilter(val label: String) {
     DONE("Completed")
 }
 
-sealed class AnalysisUiState {
-    data object Idle : AnalysisUiState()
-    data object Loading : AnalysisUiState()
-    data class Success(val result: AnalysisResult) : AnalysisUiState()
-    data class Error(val message: String) : AnalysisUiState()
+sealed class InspectionUiState {
+    data object Idle : InspectionUiState()
+    data object Loading : InspectionUiState()
+    data class Success(val result: DetectionResult) : InspectionUiState()
+    data class Error(val message: String) : InspectionUiState()
 }
 
 data class PlayerTarget(
@@ -60,6 +71,19 @@ data class PlayerTarget(
     val sourceUrl: String,
     val thumbnailUrl: String? = null,
     val isRemoteStream: Boolean = false
+)
+
+data class BrowserTabInfo(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val url: String = "https://archive.org/details/movies",
+    val title: String = "Internet Archive",
+    val isIncognito: Boolean = false
+)
+
+data class BrowserHistoryItem(
+    val url: String,
+    val title: String,
+    val visitedAt: Long = System.currentTimeMillis()
 )
 
 data class BrowserUiState(
@@ -73,7 +97,12 @@ data class BrowserUiState(
     val errorMessage: String? = null,
     val detectedMedia: List<DetectedMediaItem> = emptyList(),
     val pendingLoadUrl: String? = null,
-    val showDetectedSheet: Boolean = false
+    val showDetectedSheet: Boolean = false,
+    val desktopMode: Boolean = false,
+    val isIncognito: Boolean = false,
+    val tabs: List<BrowserTabInfo> = listOf(BrowserTabInfo()),
+    val activeTabIndex: Int = 0,
+    val sessionHistory: List<BrowserHistoryItem> = emptyList()
 )
 
 class ClipFetchViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,7 +119,7 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
     val preferences: StateFlow<AppPreferences> = preferencesRepository.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
 
-    // Eagerly collect so download polling always sees active DB rows immediately
+    // Eagerly collect so polling always sees active Room rows immediately
     val allDownloads: StateFlow<List<DownloadRecord>> = downloadRepository.allDownloads
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -100,23 +129,23 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
     private val _currentTab = MutableStateFlow(AppTab.HOME)
     val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
 
+    private val _secondaryStack = MutableStateFlow<List<SecondaryScreen>>(emptyList())
+    val secondaryStack: StateFlow<List<SecondaryScreen>> = _secondaryStack.asStateFlow()
+
     private val _urlInput = MutableStateFlow("")
     val urlInput: StateFlow<String> = _urlInput.asStateFlow()
 
-    private val _analysisState = MutableStateFlow<AnalysisUiState>(AnalysisUiState.Idle)
-    val analysisState: StateFlow<AnalysisUiState> = _analysisState.asStateFlow()
+    private val _inspectionState = MutableStateFlow<InspectionUiState>(InspectionUiState.Idle)
+    val inspectionState: StateFlow<InspectionUiState> = _inspectionState.asStateFlow()
 
-    private val _showAnalysisSheet = MutableStateFlow(false)
-    val showAnalysisSheet: StateFlow<Boolean> = _showAnalysisSheet.asStateFlow()
+    private val _inspectionSteps = MutableStateFlow<List<InspectionStep>>(emptyList())
+    val inspectionSteps: StateFlow<List<InspectionStep>> = _inspectionSteps.asStateFlow()
 
     private val _browserState = MutableStateFlow(BrowserUiState())
     val browserState: StateFlow<BrowserUiState> = _browserState.asStateFlow()
 
     private val _activePlayer = MutableStateFlow<PlayerTarget?>(null)
     val activePlayer: StateFlow<PlayerTarget?> = _activePlayer.asStateFlow()
-
-    private val _showSettingsSheet = MutableStateFlow(false)
-    val showSettingsSheet: StateFlow<Boolean> = _showSettingsSheet.asStateFlow()
 
     private val _vaultCategory = MutableStateFlow<MediaCategory?>(null)
     val vaultCategory: StateFlow<MediaCategory?> = _vaultCategory.asStateFlow()
@@ -165,27 +194,61 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
                     val finishedNow = downloadRepository.refreshStatuses(snapshot)
                     if (finishedNow.isNotEmpty()) {
                         _snackbarMessage.value = if (finishedNow.size == 1) {
-                            "Saved to Vault: ${finishedNow.first()}"
+                            "Download completed: ${finishedNow.first()}"
                         } else {
                             "${finishedNow.size} downloads completed"
                         }
                     }
                     delay(1000L)
                 } else {
-                    delay(1800L)
+                    delay(2000L)
                 }
             }
         }
     }
 
     fun selectTab(tab: AppTab) {
+        _secondaryStack.value = emptyList()
         _currentTab.value = tab
+    }
+
+    fun pushScreen(screen: SecondaryScreen) {
+        _secondaryStack.value = _secondaryStack.value + screen
+    }
+
+    fun popScreen() {
+        val current = _secondaryStack.value
+        if (current.isNotEmpty()) {
+            _secondaryStack.value = current.dropLast(1)
+        }
+    }
+
+    fun openLinkInspector() {
+        _secondaryStack.value = listOf(SecondaryScreen.LinkInspector)
+    }
+
+    fun openSettingsScreen() {
+        pushScreen(SecondaryScreen.Settings)
+    }
+
+    fun openAboutScreen() {
+        pushScreen(SecondaryScreen.About)
+    }
+
+    fun openYouTubePreview(result: DetectionResult) {
+        val info = result.youtubeInfo ?: return
+        pushScreen(SecondaryScreen.YouTubePreview(info))
+    }
+
+    fun openMediaPreview(result: DetectionResult) {
+        if (!result.isDownloadEligible || result.items.isEmpty()) return
+        pushScreen(SecondaryScreen.SupportedMediaPreview(result))
     }
 
     fun updateUrlInput(value: String) {
         _urlInput.value = value
-        if (_analysisState.value is AnalysisUiState.Error) {
-            _analysisState.value = AnalysisUiState.Idle
+        if (_inspectionState.value is InspectionUiState.Error) {
+            _inspectionState.value = InspectionUiState.Idle
         }
     }
 
@@ -208,29 +271,47 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         if (rawOverride != null) _urlInput.value = target
-        _analysisState.value = AnalysisUiState.Loading
-        _showAnalysisSheet.value = true
+        _inspectionState.value = InspectionUiState.Loading
+        _inspectionSteps.value = emptyList()
+        _secondaryStack.value = listOf(SecondaryScreen.LinkInspector)
 
         viewModelScope.launch {
-            val result = analyzer.analyze(target)
+            val result = analyzer.inspectStructured(target) { updatedSteps ->
+                _inspectionSteps.value = updatedSteps
+            }
             result.fold(
-                onSuccess = { analysis ->
-                    _analysisState.value = AnalysisUiState.Success(analysis)
+                onSuccess = { detection ->
+                    _inspectionState.value = InspectionUiState.Success(detection)
+                    // Automatically transition to the right dedicated preview screen
+                    when {
+                        detection.youtubeInfo != null -> {
+                            _secondaryStack.value = listOf(
+                                SecondaryScreen.LinkInspector,
+                                SecondaryScreen.YouTubePreview(detection.youtubeInfo)
+                            )
+                        }
+                        detection.isDownloadEligible && detection.items.isNotEmpty() -> {
+                            _secondaryStack.value = listOf(
+                                SecondaryScreen.LinkInspector,
+                                SecondaryScreen.SupportedMediaPreview(detection)
+                            )
+                        }
+                    }
                 },
                 onFailure = { err ->
-                    _analysisState.value = AnalysisUiState.Error(
-                        err.message ?: "Unable to analyze this link."
+                    _inspectionState.value = InspectionUiState.Error(
+                        err.message ?: "Unable to inspect this link."
                     )
                 }
             )
         }
     }
 
-    fun dismissAnalysisSheet() {
-        _showAnalysisSheet.value = false
-    }
-
-    fun startDownload(item: DetectedMediaItem, customTitle: String? = null) {
+    fun startDownload(
+        item: DetectedMediaItem,
+        customTitle: String? = null,
+        platformName: String = "Direct Media"
+    ) {
         val finalItem = if (!customTitle.isNullOrBlank()) {
             item.copy(title = customTitle.trim())
         } else {
@@ -238,16 +319,20 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             val wifiOnly = preferences.value.wifiOnlyDownloads
-            downloadRepository.enqueueDownload(finalItem, wifiOnly).fold(
+            downloadRepository.enqueueDownload(
+                item = finalItem,
+                wifiOnly = wifiOnly,
+                platformName = platformName
+            ).fold(
                 onSuccess = {
-                    _showAnalysisSheet.value = false
+                    _secondaryStack.value = emptyList()
                     _browserState.value = _browserState.value.copy(showDetectedSheet = false)
                     _snackbarMessage.value = "Queued: ${finalItem.title}"
                     _currentTab.value = AppTab.DOWNLOADS
                     downloadRepository.refreshStatuses(allDownloads.value)
                 },
                 onFailure = { err ->
-                    _snackbarMessage.value = "Download failed: ${err.message ?: "Invalid URL"}"
+                    _snackbarMessage.value = err.message ?: "Download could not start."
                 }
             )
         }
@@ -258,28 +343,31 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val wifiOnly = preferences.value.wifiOnlyDownloads
             var queued = 0
+            var lastError: String? = null
             items.take(10).forEach { item ->
-                if (downloadRepository.enqueueDownload(item, wifiOnly).isSuccess) {
+                val res = downloadRepository.enqueueDownload(item, wifiOnly)
+                if (res.isSuccess) {
                     queued++
+                } else {
+                    lastError = res.exceptionOrNull()?.message
                 }
             }
-            _showAnalysisSheet.value = false
+            _secondaryStack.value = emptyList()
             _browserState.value = _browserState.value.copy(showDetectedSheet = false)
             if (queued > 0) {
-                _snackbarMessage.value = "Queued $queued downloads"
+                _snackbarMessage.value = "Queued $queued download(s)"
                 _currentTab.value = AppTab.DOWNLOADS
             } else {
-                _snackbarMessage.value = "Could not queue selected links"
+                _snackbarMessage.value = lastError ?: "Could not queue selected links"
             }
         }
     }
 
     fun streamItem(item: DetectedMediaItem) {
         if (!UrlValidator.isSafeWebUrl(item.url)) {
-            _snackbarMessage.value = "Cannot stream unsupported URL."
+            _snackbarMessage.value = "Cannot preview unsupported URL."
             return
         }
-        _showAnalysisSheet.value = false
         _browserState.value = _browserState.value.copy(showDetectedSheet = false)
         _activePlayer.value = PlayerTarget(
             uriString = item.url,
@@ -309,6 +397,13 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
         _activePlayer.value = null
     }
 
+    fun cancelDownload(record: DownloadRecord) {
+        viewModelScope.launch {
+            downloadRepository.cancelDownload(record)
+            _snackbarMessage.value = "Canceled ${record.title}"
+        }
+    }
+
     fun retryDownload(record: DownloadRecord) {
         viewModelScope.launch {
             downloadRepository.retryDownload(record, preferences.value.wifiOnlyDownloads).fold(
@@ -336,7 +431,8 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             downloadRepository.importLocalUri(uri).fold(
                 onSuccess = {
-                    _snackbarMessage.value = "Added to Vault"
+                    _snackbarMessage.value = "Added to Download History"
+                    _secondaryStack.value = emptyList()
                     _currentTab.value = AppTab.VAULT
                 },
                 onFailure = {
@@ -349,6 +445,7 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
     // Browser actions
     fun openInBrowser(url: String) {
         val safeUrl = UrlValidator.toBrowserUrlOrSearch(url)
+        _secondaryStack.value = emptyList()
         _currentTab.value = AppTab.BROWSER
         _browserState.value = _browserState.value.copy(
             currentUrl = safeUrl,
@@ -389,15 +486,103 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun onBrowserPageFinished(url: String, title: String?, canGoBack: Boolean, canGoForward: Boolean) {
-        _browserState.value = _browserState.value.copy(
+        val current = _browserState.value
+        val resolvedTitle = title?.ifBlank { UrlValidator.hostOf(url) } ?: UrlValidator.hostOf(url)
+        val updatedTabs = current.tabs.mapIndexed { idx, tab ->
+            if (idx == current.activeTabIndex) tab.copy(url = url, title = resolvedTitle) else tab
+        }
+        val updatedHistory = if (!current.isIncognito && url.startsWith("https://", true)) {
+            val deduped = current.sessionHistory.filterNot { it.url == url }
+            (listOf(BrowserHistoryItem(url = url, title = resolvedTitle)) + deduped).take(50)
+        } else {
+            current.sessionHistory
+        }
+        _browserState.value = current.copy(
             currentUrl = url,
             addressInput = url,
-            pageTitle = title?.ifBlank { UrlValidator.hostOf(url) } ?: UrlValidator.hostOf(url),
+            pageTitle = resolvedTitle,
             isLoading = false,
             loadProgress = 100,
             canGoBack = canGoBack,
-            canGoForward = canGoForward
+            canGoForward = canGoForward,
+            tabs = updatedTabs,
+            sessionHistory = updatedHistory
         )
+    }
+
+    fun newBrowserTab(isIncognito: Boolean = false, startUrl: String = "https://duckduckgo.com") {
+        val current = _browserState.value
+        val safeUrl = UrlValidator.toBrowserUrlOrSearch(startUrl)
+        val newTab = BrowserTabInfo(
+            url = safeUrl,
+            title = if (isIncognito) "Private Tab" else UrlValidator.hostOf(safeUrl).ifBlank { "New Tab" },
+            isIncognito = isIncognito
+        )
+        val updatedTabs = current.tabs + newTab
+        val newIndex = updatedTabs.lastIndex
+        _browserState.value = current.copy(
+            tabs = updatedTabs,
+            activeTabIndex = newIndex,
+            currentUrl = safeUrl,
+            addressInput = safeUrl,
+            pageTitle = newTab.title,
+            isIncognito = isIncognito,
+            pendingLoadUrl = safeUrl,
+            detectedMedia = emptyList(),
+            errorMessage = null
+        )
+    }
+
+    fun switchBrowserTab(index: Int) {
+        val current = _browserState.value
+        val tab = current.tabs.getOrNull(index) ?: return
+        _browserState.value = current.copy(
+            activeTabIndex = index,
+            currentUrl = tab.url,
+            addressInput = tab.url,
+            pageTitle = tab.title,
+            isIncognito = tab.isIncognito,
+            pendingLoadUrl = tab.url,
+            detectedMedia = emptyList(),
+            errorMessage = null
+        )
+    }
+
+    fun closeBrowserTab(index: Int) {
+        val current = _browserState.value
+        if (current.tabs.size <= 1) {
+            newBrowserTab(isIncognito = false)
+            _browserState.value = _browserState.value.copy(
+                tabs = listOf(_browserState.value.tabs.last()),
+                activeTabIndex = 0
+            )
+            return
+        }
+        val remaining = current.tabs.filterIndexed { i, _ -> i != index }
+        val nextIndex = index.coerceAtMost(remaining.lastIndex)
+        val nextTab = remaining[nextIndex]
+        _browserState.value = current.copy(
+            tabs = remaining,
+            activeTabIndex = nextIndex,
+            currentUrl = nextTab.url,
+            addressInput = nextTab.url,
+            pageTitle = nextTab.title,
+            isIncognito = nextTab.isIncognito,
+            pendingLoadUrl = nextTab.url,
+            detectedMedia = emptyList(),
+            errorMessage = null
+        )
+    }
+
+    fun toggleBrowserDesktopMode() {
+        val next = !_browserState.value.desktopMode
+        _browserState.value = _browserState.value.copy(desktopMode = next)
+        _snackbarMessage.value = if (next) "Desktop site mode ON" else "Mobile site mode ON"
+    }
+
+    fun clearBrowserSessionHistory() {
+        _browserState.value = _browserState.value.copy(sessionHistory = emptyList())
+        _snackbarMessage.value = "Browser cache, cookies & history cleared"
     }
 
     fun onBrowserError(description: String) {
@@ -474,7 +659,7 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Vault & Queue filter actions
+    // History & Downloads filters
     fun setVaultCategory(category: MediaCategory?) {
         _vaultCategory.value = category
     }
@@ -495,11 +680,7 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
         _downloadsFilter.value = filter
     }
 
-    // Settings actions
-    fun setSettingsVisible(visible: Boolean) {
-        _showSettingsSheet.value = visible
-    }
-
+    // Settings
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setDarkMode(enabled) }
     }
@@ -525,7 +706,7 @@ class ClipFetchViewModel(application: Application) : AndroidViewModel(applicatio
                     android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         } catch (_: Exception) {
-            // Some document providers allow temporary access only
+            // Temporary access only on some document providers
         }
         val readableName = uri.lastPathSegment
             ?.substringAfter(":")

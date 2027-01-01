@@ -11,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "downloads")
@@ -29,7 +31,13 @@ data class DownloadRecord(
     val totalBytes: Long = -1L,
     val thumbnailUrl: String? = null,
     val failureReason: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val speedBytesPerSec: Long = 0L,
+    val etaSeconds: Long = -1L,
+    val supportsRange: Boolean = false,
+    val platformName: String = "Direct Media",
+    val statusNote: String? = null,
+    val lastUpdatedAt: Long = System.currentTimeMillis()
 ) {
     val mediaCategory: MediaCategory
         get() = MediaCategory.entries.firstOrNull { it.name == category } ?: MediaCategory.OTHER
@@ -59,6 +67,15 @@ interface DownloadDao {
 
     @Query("SELECT * FROM downloads WHERE status IN ('QUEUED', 'DOWNLOADING', 'PAUSED') ORDER BY createdAt DESC")
     fun observeActive(): Flow<List<DownloadRecord>>
+
+    @Query("SELECT * FROM downloads WHERE status IN ('QUEUED', 'DOWNLOADING', 'PAUSED') ORDER BY createdAt DESC")
+    suspend fun getActiveOnce(): List<DownloadRecord>
+
+    @Query("SELECT * FROM downloads WHERE sourceUrl = :url AND status IN ('QUEUED', 'DOWNLOADING', 'PAUSED') LIMIT 1")
+    suspend fun findActiveByUrl(url: String): DownloadRecord?
+
+    @Query("SELECT * FROM downloads WHERE sourceUrl = :url AND status = 'COMPLETED' LIMIT 1")
+    suspend fun findCompletedByUrl(url: String): DownloadRecord?
 
     @Query("SELECT * FROM downloads WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): DownloadRecord?
@@ -90,7 +107,7 @@ interface BookmarkDao {
 
 @Database(
     entities = [DownloadRecord::class, BookmarkEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class ClipFetchDatabase : RoomDatabase() {
@@ -101,13 +118,28 @@ abstract class ClipFetchDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: ClipFetchDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN speedBytesPerSec INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN etaSeconds INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN supportsRange INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN platformName TEXT NOT NULL DEFAULT 'Direct Media'")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN statusNote TEXT")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN lastUpdatedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): ClipFetchDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     ClipFetchDatabase::class.java,
                     "clipfetch.db"
-                ).fallbackToDestructiveMigration(dropAllTables = true).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

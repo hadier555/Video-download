@@ -6,6 +6,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -14,10 +15,10 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = VioletContainerLight,
     onPrimaryContainer = OnVioletContainerLight,
-    secondary = OrchidSecondary,
+    secondary = BlueSecondary,
     onSecondary = Color.White,
-    secondaryContainer = OrchidContainerLight,
-    onSecondaryContainer = OnOrchidContainerLight,
+    secondaryContainer = BlueContainerLight,
+    onSecondaryContainer = OnBlueContainerLight,
     tertiary = IndigoTertiary,
     onTertiary = Color.White,
     background = PearlBg,
@@ -27,10 +28,10 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = PearlSurfaceVariant,
     onSurfaceVariant = TextSecondaryLight,
     surfaceContainerLowest = PearlSurface,
-    surfaceContainerLow = Color(0xFFFAF8FF),
+    surfaceContainerLow = Color(0xFFFCFCFF),
     surfaceContainer = PearlSurfaceVariant,
     surfaceContainerHigh = PearlSurfaceHigh,
-    surfaceContainerHighest = Color(0xFFDBD2F7),
+    surfaceContainerHighest = Color(0xFFDDD8F8),
     outline = PearlOutline,
     outlineVariant = PearlOutlineVariant,
     error = RoseError,
@@ -42,12 +43,12 @@ private val DarkColorScheme = darkColorScheme(
     onPrimary = Color(0xFF220E55),
     primaryContainer = VioletContainerDark,
     onPrimaryContainer = OnVioletContainerDark,
-    secondary = OrchidSecondaryDark,
-    onSecondary = Color(0xFF3E0342),
-    secondaryContainer = OrchidContainerDark,
-    onSecondaryContainer = OnOrchidContainerDark,
-    tertiary = AmberGold,
-    onTertiary = Color(0xFF2B1900),
+    secondary = BlueSecondaryDark,
+    onSecondary = Color(0xFF0A2540),
+    secondaryContainer = BlueContainerDark,
+    onSecondaryContainer = OnBlueContainerDark,
+    tertiary = OrchidSecondaryDark,
+    onTertiary = Color(0xFF2B0A47),
     background = PlumBg,
     onBackground = TextPrimaryDark,
     surface = PlumSurface,
@@ -58,7 +59,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLow = PlumSurface,
     surfaceContainer = PlumSurfaceVariant,
     surfaceContainerHigh = PlumSurfaceHigh,
-    surfaceContainerHighest = Color(0xFF3B2F63),
+    surfaceContainerHighest = Color(0xFF392E61),
     outline = PlumOutline,
     outlineVariant = PlumOutlineVariant,
     error = Color(0xFFFB7185),
@@ -71,6 +72,11 @@ private val ClipFetchShapes = Shapes(
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(30.dp)
 )
+
+fun brandGradientBrush(
+    primary: Color = VioletPrimary,
+    secondary: Color = BlueSecondary
+): Brush = Brush.linearGradient(colors = listOf(primary, secondary))
 
 @Composable
 fun ClipFetchTheme(

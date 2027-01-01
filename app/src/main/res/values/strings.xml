@@ -1,16 +1,16 @@
 <resources>
     <string name="app_name">ClipFetch</string>
     <string name="hero_title">Fetch &amp; Save Media</string>
-    <string name="hero_subtitle">Paste YouTube, Shorts, TikTok, Instagram, Facebook, or direct MP4/MP3 links to inspect, preview, bookmark, or save.</string>
-    <string name="url_hint">Paste video, Reel, Shorts, or MP4 link…</string>
+    <string name="hero_subtitle">Inspect YouTube links officially or download authorized MP4, WebM, MOV, MP3, M4A, WAV, OGG, and image URLs.</string>
+    <string name="url_hint">Paste video, audio, image, or YouTube link…</string>
     <string name="btn_paste">Paste</string>
     <string name="btn_analyze">Inspect Link</string>
     <string name="btn_download">Download</string>
     <string name="btn_stream">Stream</string>
-    <string name="compliance_note">Direct HTTPS MP4/MP3/image links download right away. Protected social platforms (YouTube, TikTok, Instagram, Facebook) show previews, bookmarks, and quick Browser/App actions to respect platform terms.</string>
+    <string name="compliance_note">Authorized direct HTTPS video, audio, and image links download reliably via DownloadManager &amp; WorkManager. YouTube videos use official YouTube playback only.</string>
     <string name="section_quick_samples">Try Live Samples</string>
     <string name="section_open_hubs">Open Media Hubs</string>
-    <string name="section_recent_vault">Recent in Vault</string>
+    <string name="section_recent_vault">Recent History</string>
     <string name="section_active_queue">Active Queue</string>
     <string name="browser_hint">Search or enter URL…</string>
     <string name="vault_empty_title">Your Vault is Empty</string>

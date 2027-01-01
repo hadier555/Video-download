@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -46,7 +48,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,11 +70,14 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.DownloadRecord
 import com.example.data.DownloadStatus
+import com.example.data.formatEta
 import com.example.data.formatFileSize
+import com.example.data.formatSpeed
 import com.example.ui.DownloadsFilter
 import com.example.ui.components.FormatBadge
 import com.example.ui.components.MediaThumbnail
 import com.example.ui.components.StatusPill
+import com.example.ui.components.openMediaExternally
 import com.example.ui.components.shareMediaOrLink
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.OrchidSecondary
@@ -107,6 +115,7 @@ fun DownloadsScreen(
     onFilterChange: (DownloadsFilter) -> Unit,
     onAllowStorageFolder: () -> Unit,
     onPlay: (DownloadRecord) -> Unit,
+    onCancel: (DownloadRecord) -> Unit,
     onRetry: (DownloadRecord) -> Unit,
     onDelete: (DownloadRecord) -> Unit,
     onClearFinished: () -> Unit,
@@ -115,6 +124,7 @@ fun DownloadsScreen(
 ) {
     val context = LocalContext.current
     val storageStats = remember { readDeviceStorage() }
+    var pendingDelete by remember { mutableStateOf<DownloadRecord?>(null) }
 
     val queueRecords = remember(downloads) {
         downloads.filter { it.downloadStatus != DownloadStatus.LOCAL }
@@ -263,8 +273,16 @@ fun DownloadsScreen(
                         DownloadQueueCard(
                             record = record,
                             onPlay = { onPlay(record) },
+                            onOpenExternal = {
+                                openMediaExternally(
+                                    context,
+                                    record.localUri ?: record.sourceUrl,
+                                    record.mimeType
+                                )
+                            },
+                            onCancel = { onCancel(record) },
                             onRetry = { onRetry(record) },
-                            onDelete = { onDelete(record) },
+                            onDelete = { pendingDelete = record },
                             onShare = {
                                 shareMediaOrLink(
                                     context,
@@ -278,6 +296,29 @@ fun DownloadsScreen(
                     item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
             }
+        }
+
+        pendingDelete?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title = { Text("Delete download?") },
+                text = { Text("Remove \"${target.title}\" from Downloads and device storage?") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onDelete(target)
+                            pendingDelete = null
+                        }
+                    ) {
+                        Text("Delete", color = RoseError)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDelete = null }) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
     }
 }
@@ -457,6 +498,8 @@ private fun QueueStatCard(
 private fun DownloadQueueCard(
     record: DownloadRecord,
     onPlay: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onCancel: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit
@@ -537,7 +580,7 @@ private fun DownloadQueueCard(
                     } else if (record.bytesDownloaded > 0L) {
                         formatFileSize(record.bytesDownloaded)
                     } else {
-                        "Connecting…"
+                        record.statusNote ?: "Connecting…"
                     }
                     Text(
                         text = bytesText,
@@ -552,6 +595,26 @@ private fun DownloadQueueCard(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+                val speedText = formatSpeed(record.speedBytesPerSec)
+                val etaText = formatEta(record.etaSeconds)
+                val metaLine = buildString {
+                    if (speedText.isNotBlank()) append(speedText)
+                    if (etaText.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(etaText)
+                    }
+                    if (isEmpty() && !record.statusNote.isNullOrBlank()) {
+                        append(record.statusNote)
+                    }
+                }
+                if (metaLine.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = metaLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
                 }
             }
 
@@ -580,9 +643,25 @@ private fun DownloadQueueCard(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isActive) {
+                        IconButton(onClick = onCancel) {
+                            Icon(
+                                Icons.Rounded.Cancel,
+                                contentDescription = "Cancel download",
+                                tint = RoseError
+                            )
+                        }
+                    }
                     if (isDone) {
                         IconButton(onClick = onPlay) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = EmeraldSuccess)
+                        }
+                        IconButton(onClick = onOpenExternal) {
+                            Icon(
+                                Icons.Rounded.FolderOpen,
+                                contentDescription = "Open file",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                         IconButton(onClick = onShare) {
                             Icon(
